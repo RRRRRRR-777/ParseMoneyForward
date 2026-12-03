@@ -55,6 +55,7 @@ rye run python src/NasdaqTrade/main.py
 |HOUSE_RENT|家賃|
 |FIXED_COST|固定費|
 |FOOD_EXPENSE|自炊費|
+|SAVINGS|貯金。家賃・固定費と同じ符号で設定。未設定なら0|
 
 
 
