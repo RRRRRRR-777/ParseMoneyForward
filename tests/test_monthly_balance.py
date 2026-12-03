@@ -22,6 +22,7 @@ def page(monkeypatch, tmp_path):
     (tmp_path / "month-page-id.json").write_text("{}")
     for key, value in ENV.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.delenv("SAVINGS", raising=False)
 
     p = pmf.CreateMonthlyBalancePage("token", "parent")
     p.created = []
@@ -93,6 +94,24 @@ def test_next_payment_is_zero_and_excluded_from_sum(page):
     assert next_row["amount"] == 0
     assert next_row["note"] == "Notionで手入力する"
     assert total == 5000 + 1000 + 100 + 200 - 300 - 40 - 5
+
+
+def test_savings_row_and_sum(page, monkeypatch):
+    monkeypatch.setenv("SAVINGS", "-50")
+
+    total = page.main(all_amount())
+
+    savings = row(page, "貯金")
+    assert savings["amount"] == -50
+    assert savings["categories"] == ["貯金"]
+    assert savings["icon_emoji"] == "🐷"
+    assert total == 5000 + 1000 + 100 + 200 - 300 - 40 - 5 - 50
+
+
+def test_savings_defaults_to_zero(page):
+    page.main(all_amount())
+
+    assert row(page, "貯金")["amount"] == 0
 
 
 def test_card_number_none_does_not_fail(page):

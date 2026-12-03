@@ -1146,6 +1146,7 @@ class CreateMonthlyBalancePage:
             house_bank, rakuten_bank, house_rent, fixed_cost, food_expense = map(
                 int, [os.environ[var] for var in env_vars]
             )
+            savings = int(os.environ.get("SAVINGS", 0))
 
             # 値をすべて取得できてから、データベースを新規作成しIDをJSONに書き込む
             database_id = self.create_database()
@@ -1190,6 +1191,13 @@ class CreateMonthlyBalancePage:
                         "note": "",
                     },
                     {
+                        "icon_emoji": "🐷",
+                        "name": "貯金",
+                        "amount": savings,
+                        "categories": ["貯金"],
+                        "note": "",
+                    },
+                    {
                         "icon_emoji": "🎇",
                         "name": "楽天銀行",
                         "amount": rakuten_bank,
@@ -1226,6 +1234,7 @@ class CreateMonthlyBalancePage:
                     house_rent,
                     fixed_cost,
                     food_expense,
+                    savings,
                 ]
                 current_month_balance = sum(sum_list)
 
