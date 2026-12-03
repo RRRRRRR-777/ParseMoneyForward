@@ -856,6 +856,10 @@ class CreateMonthlyBalancePage:
             "Notion-Version": "2022-06-28",
         }
 
+    def today(self):
+        """今日の日付を返す。テストで差し替えるために分けている。"""
+        return datetime.date.today()
+
     def is_payday(self):
         """
         今日が給料日    あるかを確認します。
@@ -867,7 +871,7 @@ class CreateMonthlyBalancePage:
         Returns:
             bool: 今日が給料日ならTrue、そうでなければFalseを返します。
         """
-        today = datetime.date.today()
+        today = self.today()
 
         # 当月の25日を取得
         payday = datetime.date(today.year, today.month, 25)
@@ -895,6 +899,19 @@ class CreateMonthlyBalancePage:
             return json_data.get("page_id")
         except FileNotFoundError:
             print(f"警告: {json_file_path} が見つかりません。新しいデータベースを作成します。")
+            return None
+
+    def get_created_on_from_json(self, json_file_path):
+        """
+        JSONファイルからデータベースの作成日 (YYYY-MM-DD) を取得する関数。
+
+        Returns:
+            str: created_onの値。ファイルまたはキーが存在しない場合はNone。
+        """
+        try:
+            with open(json_file_path, "r") as json_file:
+                return json.load(json_file).get("created_on")
+        except FileNotFoundError:
             return None
 
     def update_json_file(self, json_file_path, key, value):
@@ -1073,6 +1090,22 @@ class CreateMonthlyBalancePage:
 
         return created_pages
 
+    def read_current_month_balance(self, json_file_path):
+        """
+        JSONファイルのデータベースIDから、既存データベースの金額合計を返す。
+
+        Returns:
+            int: 金額の合計。database_idが無い場合は0。
+        """
+        database_id = self.get_database_id_from_json(json_file_path)
+
+        if database_id is None:
+            print("database_idが見つかりません。残高を0として返します。")
+            return 0
+
+        notion_database = self.get_database(database_id)
+        return sum(item["price"] for item in notion_database)
+
     def main(self, all_amount):
         """
         Notion APIを使用して、月次の資産負債を管理するページを作成し、金額の合計を計算して表示します。
@@ -1083,35 +1116,16 @@ class CreateMonthlyBalancePage:
 
         current_month_balance = 0
         json_file_path = "month-page-id.json"
+        today = self.today().isoformat()
 
-        # # 暫定対応
-        # database_id = self.get_database_id_from_json(json_file_path)
-        # notion_database = self.get_database(database_id)
-        # current_month_balance = sum(item["price"]
-        #                             for item in notion_database)
-
-        # return current_month_balance
-
-        # 給料日ではない日の処理
-        if not self.is_payday():
-            # database_idを取得して現在の残高を計算
-            database_id = self.get_database_id_from_json(json_file_path)
-
-            if database_id is None:
-                print("database_idが見つかりません。残高を0として返します。")
-                return 0
-
-            notion_database = self.get_database(database_id)
-            current_month_balance = sum(item["price"]
-                                        for item in notion_database)
-
-            return current_month_balance
+        # 給料日ではない日、または給料日でも今日作成済みの場合の処理
+        if not self.is_payday() or (
+            self.get_database_id_from_json(json_file_path) is not None
+            and self.get_created_on_from_json(json_file_path) == today
+        ):
+            return self.read_current_month_balance(json_file_path)
         # 給料日の処理
         else:
-            # データベースを新規作成し、IDをJSONに書き込む
-            database_id = self.create_database()
-            self.update_json_file(json_file_path, "page_id", database_id)
-
             # 必要な値を取得
             bank_balance = self.get_value_from_dict(
                 all_amount, "銀行", "三井住友銀行"
@@ -1119,11 +1133,7 @@ class CreateMonthlyBalancePage:
             card_data = self.get_value_from_dict(
                 all_amount, "カード", "三井住友カード", {}
             )
-            current_credit = card_data.get("number")
-            next_credit = (
-                card_data.get("balance", 0) -
-                current_credit if current_credit else None
-            )
+            current_credit = card_data.get("number") or 0
 
             # 環境変数から値を取得
             env_vars = [
@@ -1136,6 +1146,10 @@ class CreateMonthlyBalancePage:
             house_bank, rakuten_bank, house_rent, fixed_cost, food_expense = map(
                 int, [os.environ[var] for var in env_vars]
             )
+
+            # 値をすべて取得できてから、データベースを新規作成しIDをJSONに書き込む
+            database_id = self.create_database()
+            self.update_json_file(json_file_path, "page_id", database_id)
 
             if database_id:
                 # 複数のページを作成
@@ -1164,9 +1178,9 @@ class CreateMonthlyBalancePage:
                     {
                         "icon_emoji": "💳",
                         "name": "来月の支払い",
-                        "amount": next_credit,
+                        "amount": 0,
                         "categories": ["負債"],
-                        "note": "",
+                        "note": "Notionで手入力する",
                     },
                     {
                         "icon_emoji": "💸",
@@ -1200,12 +1214,13 @@ class CreateMonthlyBalancePage:
 
                 # 複数のページを作成
                 self.create_multiple_pages(database_id, pages_to_create)
+                # 明細の作成まで済んだときだけ、同じ日の再実行で作成を省くよう作成日を残す
+                self.update_json_file(json_file_path, "created_on", today)
 
                 # 金額の残りを計算
                 sum_list = [
                     bank_balance,
                     current_credit,
-                    next_credit,
                     house_bank,
                     rakuten_bank,
                     house_rent,
