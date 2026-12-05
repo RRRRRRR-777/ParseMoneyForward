@@ -1,0 +1,13 @@
+[Unit]
+Description=ParseMoneyForward LINE webhook
+After=network-online.target
+
+[Service]
+User=riku
+WorkingDirectory=/home/riku/RRRRRRR777/ParseMoneyForward
+Environment=PYTHONPATH=/home/riku/RRRRRRR777/ParseMoneyForward/src
+ExecStart=/home/riku/RRRRRRR777/ParseMoneyForward/.venv/bin/python -m parsemoneyforward.webhook
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
