@@ -1,6 +1,5 @@
 import datetime
 import hashlib
-import json
 import os
 import pickle
 import re
@@ -25,6 +24,8 @@ from selenium.common.exceptions import (
 )
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
+
+from parsemoneyforward import store
 
 load_dotenv(verbose=True)
 
@@ -847,14 +848,8 @@ def get_all_amount():
 
 
 class CreateMonthlyBalancePage:
-    def __init__(self, notion_token, parent_page_id):
-        self.notion_token = notion_token
-        self.parent_page_id = parent_page_id
-        self.headers = {
-            "Authorization": f"Bearer {self.notion_token}",
-            "Content-Type": "application/json",
-            "Notion-Version": "2022-06-28",
-        }
+    def __init__(self, table_store):
+        self.table_store = table_store
 
     def today(self):
         """今日の日付を返す。テストで差し替えるために分けている。"""
@@ -883,55 +878,6 @@ class CreateMonthlyBalancePage:
         # 今日が給料日かどうか確認
         return today == payday
 
-    def get_database_id_from_json(self, json_file_path):
-        """
-        JSONファイルから page_id (または database_id) を取得する関数。
-
-        Args:
-            json_file_path (str): JSONファイルのパス。
-
-        Returns:
-            str: JSON内のpage_idの値。存在しない場合はNone。
-        """
-        try:
-            with open(json_file_path, "r") as json_file:
-                json_data = json.load(json_file)
-            return json_data.get("page_id")
-        except FileNotFoundError:
-            print(f"警告: {json_file_path} が見つかりません。新しいデータベースを作成します。")
-            return None
-
-    def get_created_on_from_json(self, json_file_path):
-        """
-        JSONファイルからデータベースの作成日 (YYYY-MM-DD) を取得する関数。
-
-        Returns:
-            str: created_onの値。ファイルまたはキーが存在しない場合はNone。
-        """
-        try:
-            with open(json_file_path, "r") as json_file:
-                return json.load(json_file).get("created_on")
-        except FileNotFoundError:
-            return None
-
-    def update_json_file(self, json_file_path, key, value):
-        """
-        JSONファイルを読み込み、指定したキーの値を更新する関数。
-
-        Args:
-            json_file_path (str): JSONファイルのパス。
-            key (str): 更新するキー。
-            value (str): 新しい値。
-
-        """
-        with open(json_file_path, "r") as json_file:
-            json_data = json.load(json_file)
-
-        json_data[key] = value
-
-        with open(json_file_path, "w") as json_file:
-            json.dump(json_data, json_file, indent=4)
-
     def get_value_from_dict(self, all_amount, key, bank_name, default=None):
         """
         指定された辞書から、特定の銀行やカードの値を取得する関数。
@@ -951,182 +897,22 @@ class CreateMonthlyBalancePage:
             default,
         )
 
-    def get_database(self, database_id):
-        """Notionデータベースの値を取得する
-
-        Returns:
-            list: Notionデータベースの値
-        """
-        notion_database = []
-        # URLを関数内で定義
-        url = f"https://api.notion.com/v1/databases/{database_id}/query"
-
-        response = requests.post(url, headers=self.headers)
-        if response.status_code != 200:
-            print(
-                f"データベースの取得中にエラーが発生しました。ステータスコード: {response.status_code}"
-            )
-        results = response.json().get("results", [])
-
-        for result in results:
-            name = result["properties"]["名前"]["title"][0].get(
-                "plain_text", "N/A")
-            price = result["properties"]["金額"].get("number", "N/A")
-            notion_database.append({"name": name, "price": price})
-
-        return notion_database
-
-    def create_database(self):
-        """
-        Notion APIを使用して、新しいデータベースを作成します。
-
-        Returns:
-            str: 作成されたデータベースのID。エラーが発生した場合はNoneを返します。
-        """
-        # 現在の日付と月を取得
-        current_month = datetime.datetime.now()
-        # 1ヶ月加える
-        month = (current_month + relativedelta(months=1)).month
-
-        data = {
-            "parent": {"type": "page_id", "page_id": self.parent_page_id},
-            "title": [{"type": "text", "text": {"content": f"{month}月度のお金"}}],
-            "icon": {"type": "emoji", "emoji": "💵"},
-            "properties": {
-                "名前": {"title": {}},
-                "金額": {"number": {"format": "yen"}},
-                "資産/負債": {
-                    "multi_select": {
-                        "options": [
-                            {"name": "資産", "color": "blue"},
-                            {"name": "負債", "color": "red"},
-                            {"name": "貯金", "color": "yellow"},
-                            {"name": "非表示", "color": "gray"},
-                        ]
-                    }
-                },
-                "備考": {"rich_text": {}},
-            },
-        }
-
-        response = requests.post(
-            "https://api.notion.com/v1/databases",
-            headers=self.headers,
-            data=json.dumps(data),
-        )
-
-        if response.status_code == 200:
-            return response.json()["id"]
-        else:
-            print(
-                f"データベース作成中にエラーが発生しました。ステータスコード: {response.status_code}"
-            )
-            print(response.text)
-            return None
-
-    def create_page(self, database_id, name, amount, categories, note, icon_emoji=None):
-        """
-        Notion APIを使用して、新しいページを作成します。
-
-        Args:
-            database_id (str): ページを作成するデータベースのID。
-            name (str): ページの名前（タイトル）。
-            amount (int): ページの金額。
-            categories (list of str): 資産/負債のカテゴリ。
-            note (str): ページの備考。
-            icon_emoji (str, optional): ページのアイコンとして表示する絵文字。デフォルトはNone。
-
-        Returns:
-            str: 作成されたページのID。エラーが発生した場合はNoneを返します。
-        """
-        data = {
-            "parent": {"database_id": database_id},
-            "properties": {
-                "名前": {"title": [{"text": {"content": name}}]},
-                "金額": {"number": int(amount)},
-                "資産/負債": {
-                    "multi_select": [{"name": category} for category in categories]
-                },
-                "備考": {"rich_text": [{"text": {"content": note}}]},
-            },
-        }
-
-        # アイコンを指定する場合
-        if icon_emoji:
-            data["icon"] = {"type": "emoji", "emoji": icon_emoji}
-
-        # Notionの認証トークン
-        response = requests.post(
-            "https://api.notion.com/v1/pages",
-            headers=self.headers,
-            data=json.dumps(data),
-        )
-
-        if response.status_code == 200:
-            return response.json()["id"]
-        else:
-            print(
-                f"ページ '{name}' の作成中にエラーが発生しました。ステータスコード: {response.status_code}"
-            )
-            print(response.text)
-            return None
-
-    def create_multiple_pages(self, database_id, pages_data):
-        """
-        Notion APIを使用して、指定されたデータに基づき複数のページを作成します。
-
-        Args:
-            database_id (str): ページを作成するデータベースのID。
-            pages_data (list of dict): 各ページに関するデータのリスト。各辞書は、名前、金額、カテゴリ、備考、アイコンなどの情報を含みます。
-
-        Returns:
-            list of str: 作成されたページのIDのリスト。
-        """
-        created_pages = []
-        for page_data in pages_data:
-            page_id = self.create_page(database_id, **page_data)
-            if page_id:
-                created_pages.append(page_id)
-
-        return created_pages
-
-    def read_current_month_balance(self, json_file_path):
-        """
-        JSONファイルのデータベースIDから、既存データベースの金額合計を返す。
-
-        Returns:
-            int: 金額の合計。database_idが無い場合は0。
-        """
-        database_id = self.get_database_id_from_json(json_file_path)
-
-        if database_id is None:
-            print("database_idが見つかりません。残高を0として返します。")
-            return 0
-
-        notion_database = self.get_database(database_id)
-        return sum(item["price"] for item in notion_database)
+    def next_month_key(self):
+        """作る表の月。今の日付に1か月を足した YYYY-MM。"""
+        return (self.today() + relativedelta(months=1)).strftime("%Y-%m")
 
     def main(self, all_amount):
         """
-        Notion APIを使用して、月次の資産負債を管理するページを作成し、金額の合計を計算して表示します。
+        給料日なら今月の表を保存先に作り、今月の表の合計(月初の残高)を返す。
+
+        保存先に表が1つも無いときは store.NoTableError になる。
 
         Args:
              all_amount (dict)： 様々な資産と負債の金額を含む辞書。
         """
-
-        current_month_balance = 0
-        json_file_path = "month-page-id.json"
-        today = self.today().isoformat()
-
-        # 給料日ではない日、または給料日でも今日作成済みの場合の処理
-        if not self.is_payday() or (
-            self.get_database_id_from_json(json_file_path) is not None
-            and self.get_created_on_from_json(json_file_path) == today
-        ):
-            return self.read_current_month_balance(json_file_path)
-        # 給料日の処理
-        else:
-            # 必要な値を取得
+        month = self.next_month_key()
+        # 同じ月の表が既にあれば、マネーフォワードの値を読まずに合計だけ返す
+        if self.is_payday() and not self.table_store.has_table(month):
             bank_balance = self.get_value_from_dict(
                 all_amount, "銀行", "三井住友銀行"
             ).get("number")
@@ -1135,110 +921,21 @@ class CreateMonthlyBalancePage:
             )
             current_credit = card_data.get("number") or 0
 
-            # 環境変数から値を取得
-            env_vars = [
-                "HOUSE_BANK",
-                "RAKUTEN_BANK",
-                "HOUSE_RENT",
-                "FIXED_COST",
-                "FOOD_EXPENSE",
-            ]
-            house_bank, rakuten_bank, house_rent, fixed_cost, food_expense = map(
-                int, [os.environ[var] for var in env_vars]
+            previous_month = self.table_store.current_month()
+            previous = (
+                self.table_store.get_rows(previous_month)
+                if previous_month is not None
+                else None
             )
-            savings = int(os.environ.get("SAVINGS", 0))
+            rows = store.build_payday_rows(
+                previous, current_credit, bank_balance, os.environ
+            )
+            store.create_payday_table(
+                self.table_store, month, rows, self.today().isoformat()
+            )
 
-            # 値をすべて取得できてから、データベースを新規作成しIDをJSONに書き込む
-            database_id = self.create_database()
-            self.update_json_file(json_file_path, "page_id", database_id)
+        return store.current_balance(self.table_store)
 
-            if database_id:
-                # 複数のページを作成
-                pages_to_create = [
-                    {
-                        "icon_emoji": "🍳",
-                        "name": "お自炊",
-                        "amount": food_expense,
-                        "categories": ["負債"],
-                        "note": "",
-                    },
-                    {
-                        "icon_emoji": "🚰",
-                        "name": "固定費",
-                        "amount": fixed_cost,
-                        "categories": ["負債"],
-                        "note": "",
-                    },
-                    {
-                        "icon_emoji": "🏠",
-                        "name": "家賃",
-                        "amount": house_rent,
-                        "categories": ["負債"],
-                        "note": "",
-                    },
-                    {
-                        "icon_emoji": "💳",
-                        "name": "来月の支払い",
-                        "amount": 0,
-                        "categories": ["負債"],
-                        "note": "Notionで手入力する",
-                    },
-                    {
-                        "icon_emoji": "💸",
-                        "name": "今月の支払い",
-                        "amount": current_credit,
-                        "categories": ["負債"],
-                        "note": "",
-                    },
-                    {
-                        "icon_emoji": "🐷",
-                        "name": "貯金",
-                        "amount": savings,
-                        "categories": ["貯金"],
-                        "note": "",
-                    },
-                    {
-                        "icon_emoji": "🎇",
-                        "name": "楽天銀行",
-                        "amount": rakuten_bank,
-                        "categories": ["資産"],
-                        "note": "",
-                    },
-                    {
-                        "icon_emoji": "🧰",
-                        "name": "お家銀行",
-                        "amount": house_bank,
-                        "categories": ["資産"],
-                        "note": "",
-                    },
-                    {
-                        "icon_emoji": "🏦",
-                        "name": "銀行預金",
-                        "amount": bank_balance,
-                        "categories": ["資産"],
-                        "note": "",
-                    },
-                ]
-
-                # 複数のページを作成
-                self.create_multiple_pages(database_id, pages_to_create)
-                # 明細の作成まで済んだときだけ、同じ日の再実行で作成を省くよう作成日を残す
-                self.update_json_file(json_file_path, "created_on", today)
-
-                # 金額の残りを計算
-                sum_list = [
-                    bank_balance,
-                    current_credit,
-                    house_bank,
-                    rakuten_bank,
-                    house_rent,
-                    fixed_cost,
-                    food_expense,
-                    savings,
-                ]
-                current_month_balance = sum(sum_list)
-
-                return current_month_balance
 
 
 def get_current_month_expense():
@@ -1333,7 +1030,7 @@ def calculate_balance(all_amount, current_month_balance, current_month_expense):
                     {"name": item["bank_name"], "price": item["number"]})
 
     # 月初の残高 - 現在の支出
-    balance_ = current_month_balance + current_month_expense
+    balance_ = store.lucky_money(current_month_balance, current_month_expense)
     balance = f"{balance_:,}円"
     stock = "\n".join(
         [f"{item['name']}: {item['price']:,}円" for item in stock_list])
@@ -1378,13 +1075,13 @@ def main():
     # 環境変数の値を読み込む
     EMAIL = os.environ["EMAIL"]
     PASSWORD = os.environ["PASSWORD"]
-    NOTION_TOKEN = os.environ["NOTION_KEY"]
-    PARENT_PAGE_ID = os.environ["NOTION_PAGE_ID"]
 
     global driver
     driver = None
+    table_store = None
 
     try:
+        table_store = store.Store()
         driver = create_webdriver()
 
         ensure_logged_in(EMAIL, PASSWORD)
@@ -1396,13 +1093,12 @@ def main():
         print("マネーフォワードの口座:")
         pprint(all_amount)
 
-        create_monthly_balance_page = CreateMonthlyBalancePage(
-            NOTION_TOKEN, PARENT_PAGE_ID
-        )
+        create_monthly_balance_page = CreateMonthlyBalancePage(table_store)
         current_month_balance = create_monthly_balance_page.main(all_amount)
         print(f"月初の残高: {current_month_balance}")
 
         current_month_expense = get_current_month_expense()
+        table_store.set_last_fetch(datetime.datetime.now(), current_month_expense)
         current_month_expense_formatted = "{:,}".format(current_month_expense)
         print(f"現在の支出: {current_month_expense_formatted}")
 
@@ -1427,6 +1123,8 @@ def main():
     finally:
         if driver:
             driver.quit()
+        if table_store:
+            table_store.close()
 
 
 if __name__ == "__main__":
