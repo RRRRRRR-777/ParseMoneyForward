@@ -128,4 +128,6 @@ def test_月初の残高とラッキーマネーは9行より大きく太い():
         node = _summary_text(message, label)
         assert node["size"] == "lg"
         assert node["weight"] == "bold"
+        # 名前を切らないため、名前の幅は文字に合わせる
+        assert node["flex"] == 0
     assert _summary_text(current, "現在の支出")["size"] == "sm"
