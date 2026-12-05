@@ -61,18 +61,22 @@ def _summary_row(label: str, value: str) -> Dict[str, Any]:
 
 
 def _summary_boxes(
-    rows: Sequence[Row], last_fetch: Optional[LastFetch]
+    rows: Sequence[Row], last_fetch: Optional[LastFetch], is_current: bool
 ) -> List[Dict[str, Any]]:
     total = table_total(rows)
+    opening = [
+        {"type": "separator", "margin": "md"},
+        _summary_row("月初の残高", format_yen(total)),
+    ]
+    if not is_current:
+        return opening
     if last_fetch is None:
         lucky = expense = fetched = NOT_FETCHED
     else:
         lucky = format_yen(lucky_money(total, last_fetch.current_expense))
         expense = format_yen(last_fetch.current_expense)
         fetched = last_fetch.fetched_at.strftime("%m/%d %H:%M")
-    return [
-        {"type": "separator", "margin": "md"},
-        _summary_row("月初の残高", format_yen(total)),
+    return opening + [
         _summary_row("ラッキーマネー", lucky),
         _summary_row("現在の支出", expense),
         _summary_row("取得時刻", fetched),
@@ -85,10 +89,9 @@ def build_table_message(
     last_fetch: Optional[LastFetch],
     is_current: bool,
 ) -> Dict[str, Any]:
-    """表の Flex Message。過去の月は「直す」と下の3項目を外す。"""
+    """表の Flex Message。過去の月は「直す」と、区切りの下の月初の残高以外を外す。"""
     body = [_row_box(month, r, editable=is_current) for r in rows]
-    if is_current:
-        body.extend(_summary_boxes(rows, last_fetch))
+    body.extend(_summary_boxes(rows, last_fetch, is_current))
     title = month_title(month)
     return {
         "type": "flex",
