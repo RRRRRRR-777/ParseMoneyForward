@@ -63,7 +63,7 @@ LINE から届くメッセージは、Pi で常に動く受け口のサーバー
 - Flex Message
   - 行と列を組めるカード型の LINE のメッセージを指す
 
-閣下がリッチメニューの「表」を押すと、12月度の表が Flex Message で返る。
+閣下がリッチメニューの「今月」を押すと、12月度の表が Flex Message で返る。
 家賃の行を押し、85000 と送ると、家賃が -85,000円で保存され、直した表が返る。
 12/25 の定時の実行は、この表から家賃を引き継いで1月度の表を作る。
 
@@ -116,7 +116,7 @@ git pull
 sudo systemctl restart parsemoneyforward-webhook
 ```
 
-「更新」を押してから数分の間は出さない。出し直しで、動いている更新が止まるためである。
+「最新」を押してから数分の間は出さない。出し直しで、動いている更新が止まるためである。
 第3段だけは、21時の実行が終わってから次の12時までの間に出し、続けて Notion の表を写す。
 第3段の戻し方では、切り替えの後に LINE で直した値を、閣下が Notion に手で入れ直す。
 今の表の値は次のコマンドで出せる。
@@ -324,7 +324,8 @@ WAL の方式は消えない付属ファイルを作り、持ち主が食い違�
 そのため、行を直すとラッキーマネーもすぐ変わる。
 `last_fetch` が無いときは「未取得」と出す。
 
-過去の月の表は、同じ組み方で「直す」と下の3項目を外して出す。
+過去の月の表は、同じ組み方で「直す」を外し、区切りの下は月初の残高の1行だけを出す。
+ラッキーマネー、現在の支出、取得時刻は今の値なので、過去の月には出さない。
 過去の月は直せない。
 
 30KB に収まることは自動テストで確かめる。
@@ -493,7 +494,7 @@ LINE Official Account Manager で作るメニューは postback を使えない�
 画像は幅2500、高さ843の PNG とし、横に3つに分ける。
 公式の条件は、幅800〜2500、高さ250以上、幅と高さの比1.45以上、1MB 以下で、これを満たす。
 登録の4つの API の URL も公式の文書で確かめた。
-左から「表」「更新」「過去の月」とする。
+左から「今月」「最新」「過去」とする。
 画像は Mac で、開発用の依存だけに Pillow を足した `scripts/make_richmenu_image.py` で作る。
 文字はヒラギノ角ゴシックで描く。
 作った画像は `deploy/richmenu.png` に置き、1MB 以下であることを確かめる。
@@ -507,11 +508,11 @@ LINE Official Account Manager で作るメニューは postback を使えない�
   "chatBarText": "メニュー",
   "areas": [
     {"bounds": {"x": 0, "y": 0, "width": 833, "height": 843},
-     "action": {"type": "postback", "data": "a=table", "displayText": "表"}},
+     "action": {"type": "postback", "data": "a=table", "displayText": "今月"}},
     {"bounds": {"x": 833, "y": 0, "width": 834, "height": 843},
-     "action": {"type": "postback", "data": "a=refresh", "displayText": "更新"}},
+     "action": {"type": "postback", "data": "a=refresh", "displayText": "最新"}},
     {"bounds": {"x": 1667, "y": 0, "width": 833, "height": 843},
-     "action": {"type": "postback", "data": "a=months", "displayText": "過去の月"}}
+     "action": {"type": "postback", "data": "a=months", "displayText": "過去"}}
   ]
 }
 ```
@@ -689,11 +690,11 @@ curl -s -X DELETE https://api.line.me/v2/bot/user/all/richmenu -H "Authorization
 .venv/bin/python -m parsemoneyforward.import_notion --month 2026-12 --replace
 ```
 
-4. LINE で「表」を押し、Notion と同じ値かを確かめる
+4. LINE で「今月」を押し、Notion と同じ値かを確かめる
 5. 次の12時の通知のラッキーマネーが、前日と同じ考え方の値かを確かめる
 
 #### 第4段: 更新
-1. 出した後に LINE で「更新」を押し、数分後に通知が届くことを確かめる
+1. 出した後に LINE で「最新」を押し、数分後に通知が届くことを確かめる
 2. 続けて2回押し、2回目に「実行中」と返ることを確かめる
 
 #### 第5段: 片付け
