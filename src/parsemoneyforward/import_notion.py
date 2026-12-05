@@ -4,7 +4,7 @@ import json
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import requests
@@ -22,6 +22,7 @@ NOTION_VERSION = "2022-06-28"
 NOTION_TIMEOUT_SECONDS = 30
 PAGE_ID_FILE = "month-page-id.json"
 TITLE_PATTERN = re.compile(r"^(\d+)月度")
+JST = timezone(timedelta(hours=9))
 
 NotionRow = Dict[str, Any]
 
@@ -35,9 +36,13 @@ def _sign_of(value: int) -> int:
 
 
 def build_rows(
-    notion_rows: List[NotionRow], env: Mapping[str, str]
+    notion_rows: List[NotionRow], env: Mapping[str, str], past: bool = False
 ) -> List[Row]:
-    """Notion の行を、名前で9行の key に結び付け、符号を決める。"""
+    """Notion の行を、名前で9行の key に結び付け、符号を決める。
+
+    past のときは過去の表を見るだけのため、貯金の行が無ければ0で補い、
+    来月の支払いの符号が今月の支払いと逆でも止めない。
+    """
     amounts = {}  # type: Dict[str, int]
     for item in notion_rows:
         name = item.get("name")
@@ -55,7 +60,7 @@ def build_rows(
 
     if "savings" not in amounts:
         # 貯金の行が無い表もある
-        amounts["savings"] = int(env.get("SAVINGS") or 0)
+        amounts["savings"] = 0 if past else int(env.get("SAVINGS") or 0)
     missing = [d.name for d in ROW_DEFS if d.key not in amounts]
     if missing:
         raise ImportNotionError("行が足りない: %s" % "、".join(missing))
@@ -66,12 +71,16 @@ def build_rows(
         signs[d.key] = _sign_of(value) if value != 0 else d.default_sign
     # 来月の支払いは値から符号を読めないため、今月の支払いに合わせる
     next_value = amounts["next_card"]
-    if next_value != 0 and _sign_of(next_value) != signs["this_card"]:
+    if past:
+        # 過去の表は Notion の値の符号をそのまま残す
+        signs["next_card"] = _sign_of(next_value) if next_value != 0 else signs["this_card"]
+    elif next_value != 0 and _sign_of(next_value) != signs["this_card"]:
         raise ImportNotionError(
             "来月の支払い(%s円)と今月の支払い(%s円)の符号が逆"
             % (format(next_value, ","), format(amounts["this_card"], ","))
         )
-    signs["next_card"] = signs["this_card"]
+    if not past:
+        signs["next_card"] = signs["this_card"]
 
     return [
         Row(d.key, position, d.name, amounts[d.key], signs[d.key])
@@ -108,9 +117,19 @@ def import_month(
     replace: bool,
     today: date,
     out: Callable[[str], None] = print,
+    past: bool = False,
 ) -> None:
     validate_month(month)
-    rows = build_rows(notion_rows, env)
+    if past:
+        # 過去の月を写して、最も新しい月の表が入れ替わらないようにする
+        newest = store.current_month()
+        if newest is None:
+            raise ImportNotionError("保存先に表が無いため、過去の月は写せない")
+        if month >= newest:
+            raise ImportNotionError(
+                "--past の月は保存先の最も新しい月 %s より前にする: %s" % (newest, month)
+            )
+    rows = build_rows(notion_rows, env, past)
     notion_total = sum(
         item["price"] for item in notion_rows if isinstance(item.get("price"), int)
     )
@@ -160,11 +179,65 @@ def fetch_notion_table(token: str, database_id: str) -> Tuple[str, List[NotionRo
         cursor = data.get("next_cursor")
 
 
+def payday_month(created_time: str) -> str:
+    """データベースの作成日時から月の鍵を返す。
+
+    給料日に作られ、月の鍵は日本時間の作成日に1か月を足した月になる。
+    created_time は UTC のため、先に日本時間へ直す。
+    """
+    created = datetime.fromisoformat(created_time.replace("Z", "+00:00")).astimezone(JST)
+    year, month = created.year, created.month + 1
+    if month == 13:
+        year, month = year + 1, 1
+    return "%04d-%02d" % (year, month)
+
+
+def select_past_database(children: List[Dict[str, str]], month: str) -> Dict[str, str]:
+    """親ページの子のうち、月の鍵が month になるデータベースを1件だけ選ぶ。"""
+    found = [c for c in children if payday_month(c["created_time"]) == month]
+    if len(found) != 1:
+        listing = "、".join(
+            "%s(%s)" % (c.get("title", ""), c["created_time"]) for c in children
+        )
+        raise ImportNotionError(
+            "%s に当たるデータベースが %d 件ある。見つけたデータベース: %s"
+            % (month, len(found), listing or "なし")
+        )
+    return found[0]
+
+
+def fetch_child_databases(token: str, parent_id: str) -> List[Dict[str, str]]:
+    """親ページの子ブロックのうち、データベースの id と題と作成日時を読む。"""
+    url = "https://api.notion.com/v1/blocks/%s/children" % parent_id
+    children = []  # type: List[Dict[str, str]]
+    cursor = None  # type: Optional[str]
+    while True:
+        params = {"page_size": 100}  # type: Dict[str, Any]
+        if cursor:
+            params["start_cursor"] = cursor
+        response = requests.get(
+            url, headers=_headers(token), params=params, timeout=NOTION_TIMEOUT_SECONDS
+        )
+        response.raise_for_status()
+        data = response.json()
+        for block in data.get("results", []):
+            if block.get("type") == "child_database":
+                children.append({
+                    "id": block["id"],
+                    "title": block["child_database"].get("title", ""),
+                    "created_time": block["created_time"],
+                })
+        if not data.get("has_more"):
+            return children
+        cursor = data.get("next_cursor")
+
+
 def main(argv: Optional[Iterable[str]] = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--month", required=True, help="写す月。2026-12 の形")
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("--db", default=None)
+    parser.add_argument("--past", action="store_true", help="過去の月を親ページの下から探して写す")
     parser.add_argument("--page-id-file", default=PAGE_ID_FILE)
     args = parser.parse_args(list(argv) if argv is not None else None)
 
@@ -172,14 +245,18 @@ def main(argv: Optional[Iterable[str]] = None) -> None:
     try:
         validate_month(args.month)
         token = os.environ["NOTION_KEY"]
-        with open(args.page_id_file, "r") as f:
-            database_id = json.load(f)["page_id"]
+        if args.past:
+            children = fetch_child_databases(token, os.environ["NOTION_PAGE_ID"])
+            database_id = select_past_database(children, args.month)["id"]
+        else:
+            with open(args.page_id_file, "r") as f:
+                database_id = json.load(f)["page_id"]
         title, notion_rows = fetch_notion_table(token, database_id)
         store = Store(args.db)
         try:
             import_month(
                 store, args.month, title, notion_rows, os.environ,
-                args.replace, date.today(),
+                args.replace, date.today(), past=args.past,
             )
         finally:
             store.close()
