@@ -4,7 +4,7 @@ import os
 import re
 import sqlite3
 from datetime import datetime, timedelta
-from typing import Any, Iterable, List, NamedTuple, Optional, Sequence
+from typing import Any, Iterable, List, Mapping, NamedTuple, Optional, Sequence
 
 DEFAULT_DB_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -186,11 +186,7 @@ class Store:
         return [Row(*r) for r in cur.fetchall()]
 
     def get_total(self, month: str) -> int:
-        cur = self._conn.execute(
-            "SELECT COALESCE(SUM(amount), 0) FROM table_rows WHERE month = ?",
-            (month,),
-        )
-        return int(cur.fetchone()[0])
+        return table_total(self.get_rows(month))
 
     def set_amount(self, month: str, key: str, amount: int) -> None:
         with self._transaction():
@@ -280,6 +276,82 @@ class _Transaction:
             self._conn.execute("COMMIT")
         else:
             self._conn.execute("ROLLBACK")
+
+
+class NoTableError(Exception):
+    """保存先に表が1つも無い。0 を返すと誤ったラッキーマネーを通知するため例外にする。"""
+
+
+def table_total(rows: Sequence[Row]) -> int:
+    """月初の残高。表の amount の合計。"""
+    return sum(r.amount for r in rows)
+
+
+def lucky_money(total: int, current_expense: int) -> int:
+    """月初の残高に現在の支出を足す。支出は負の値で渡る。"""
+    return total + current_expense
+
+
+def _sign_of(value: int, default: int) -> int:
+    if value > 0:
+        return 1
+    if value < 0:
+        return -1
+    return default
+
+
+# 前の表が無いときに値を取る環境変数。貯金だけは無くても 0 にする
+ENV_KEYS = {
+    "food": "FOOD_EXPENSE",
+    "fixed": "FIXED_COST",
+    "rent": "HOUSE_RENT",
+    "rakuten": "RAKUTEN_BANK",
+    "house_bank": "HOUSE_BANK",
+}
+
+
+def build_payday_rows(
+    previous: Optional[Sequence[Row]],
+    card_amount: int,
+    bank_amount: int,
+    env: Mapping[str, str],
+) -> List[Row]:
+    """給料日に作る表の9行を組む。
+
+    previous は前の月の行。あれば全行の sign と固定の6行の値を引き継ぐ。
+    無ければ環境変数の値を使い、sign は値の符号にする。0 なら行の既定の符号。
+    """
+    prev = {r.key: r for r in previous} if previous else None
+    amounts = {"next_card": 0, "this_card": card_amount, "bank": bank_amount}
+    for d in ROW_DEFS:
+        if d.key in amounts:
+            continue
+        if prev is not None:
+            amounts[d.key] = prev[d.key].amount
+        elif d.key == "savings":
+            amounts[d.key] = int(env.get("SAVINGS", 0))
+        else:
+            amounts[d.key] = int(env[ENV_KEYS[d.key]])
+    rows = []
+    for position, d in enumerate(ROW_DEFS):
+        sign = prev[d.key].sign if prev is not None else _sign_of(amounts[d.key], d.default_sign)
+        rows.append(Row(d.key, position, d.name, amounts[d.key], sign))
+    return rows
+
+
+def create_payday_table(
+    store: Store, month: str, rows: Sequence[Row], created_on: str
+) -> bool:
+    """給料日の表を作る。同じ月の表が既にあれば何もせず False を返す。"""
+    return store.save_table(month, rows, created_on, "payday")
+
+
+def current_balance(store: Store) -> int:
+    """今月の表の合計。表が1つも無ければ NoTableError。"""
+    month = store.current_month()
+    if month is None:
+        raise NoTableError("保存先に表が1つも無い")
+    return table_total(store.get_rows(month))
 
 
 def format_current(store: Store) -> str:

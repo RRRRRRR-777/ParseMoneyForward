@@ -2,7 +2,7 @@
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import urlencode
 
-from parsemoneyforward.store import LastFetch, Row
+from parsemoneyforward.store import LastFetch, Row, lucky_money, table_total
 
 MONTHS_PER_PAGE = 12
 NOT_FETCHED = "未取得"
@@ -63,12 +63,11 @@ def _summary_row(label: str, value: str) -> Dict[str, Any]:
 def _summary_boxes(
     rows: Sequence[Row], last_fetch: Optional[LastFetch]
 ) -> List[Dict[str, Any]]:
-    total = sum(r.amount for r in rows)
+    total = table_total(rows)
     if last_fetch is None:
         lucky = expense = fetched = NOT_FETCHED
     else:
-        # 今の calculate_balance と同じく、月初の残高に現在の支出を足す
-        lucky = format_yen(total + last_fetch.current_expense)
+        lucky = format_yen(lucky_money(total, last_fetch.current_expense))
         expense = format_yen(last_fetch.current_expense)
         fetched = last_fetch.fetched_at.strftime("%m/%d %H:%M")
     return [
