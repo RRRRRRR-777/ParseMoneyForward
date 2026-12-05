@@ -57,8 +57,12 @@ def _summary_row(label: str, value: str, emphasis: bool = False) -> Dict[str, An
             "layout": "horizontal",
             "margin": "md",
             "contents": [
-                _text(label, flex=4, size="lg", weight="bold", gravity="center"),
-                _text(value, flex=5, size="lg", weight="bold", align="end", gravity="center"),
+                # 名前は文字の幅に合わせて切らず、金額は入りきらなければ縮める
+                _text(label, flex=0, size="lg", weight="bold", gravity="center"),
+                _text(
+                    value, flex=1, size="lg", weight="bold", align="end",
+                    gravity="center", adjustMode="shrink-to-fit", margin="md",
+                ),
             ],
         }
     return {
