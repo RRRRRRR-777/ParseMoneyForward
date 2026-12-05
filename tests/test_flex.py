@@ -78,15 +78,21 @@ def test_last_fetchが無ければ未取得():
     assert "月初の残高" in shown
 
 
-def test_過去の月は直すと下の3項目が無い():
-    message = flex.build_table_message("2026-11", make_rows(), LastFetch(NOW, -1), False)
+def test_過去の月は直すと下の3項目が無く月初の残高だけが出る():
+    rows = make_rows()
+    total = sum(r.amount for r in rows)
+    message = flex.build_table_message("2026-11", rows, LastFetch(NOW, -1), False)
     shown = texts(message)
     assert "直す" not in shown
     assert actions(message) == []
-    for label in ("ラッキーマネー", "現在の支出", "取得時刻", "月初の残高"):
+    for label in ("ラッキーマネー", "現在の支出", "取得時刻"):
         assert label not in shown
     assert shown[0] == "11月度の表"
-    assert len(shown) == 1 + 9 * 2
+    assert shown[-2:] == ["月初の残高", "%s円" % format(total, ",")]
+    assert len(shown) == 1 + 9 * 2 + 2
+    body = message["contents"]["body"]["contents"]
+    assert body[9]["type"] == "separator"
+    assert len(body) == 11
 
 
 def test_最大の金額でも30KB以内でdataは300文字以内():
