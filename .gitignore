@@ -15,3 +15,4 @@ wheels/
 cookies.pkl
 job.log
 tmp/*
+parsemoneyforward.db

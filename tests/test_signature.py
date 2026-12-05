@@ -33,4 +33,4 @@ def test_ヘッダー無しと空は通らない():
 
 
 def test_空のイベントは何も返さない():
-    assert handle_event({}, user_id="U1") == []
+    assert handle_event({}, None, None, "U1") == []
