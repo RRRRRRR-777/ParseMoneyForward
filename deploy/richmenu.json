@@ -5,10 +5,10 @@
   "chatBarText": "メニュー",
   "areas": [
     {"bounds": {"x": 0, "y": 0, "width": 833, "height": 843},
-     "action": {"type": "postback", "data": "a=table", "displayText": "表"}},
+     "action": {"type": "postback", "data": "a=table", "displayText": "今月"}},
     {"bounds": {"x": 833, "y": 0, "width": 834, "height": 843},
-     "action": {"type": "postback", "data": "a=refresh", "displayText": "更新"}},
+     "action": {"type": "postback", "data": "a=refresh", "displayText": "最新"}},
     {"bounds": {"x": 1667, "y": 0, "width": 833, "height": 843},
-     "action": {"type": "postback", "data": "a=months", "displayText": "過去の月"}}
+     "action": {"type": "postback", "data": "a=months", "displayText": "過去"}}
   ]
 }
