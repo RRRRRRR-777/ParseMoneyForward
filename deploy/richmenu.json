@@ -1,0 +1,14 @@
+{
+  "size": {"width": 2500, "height": 843},
+  "selected": true,
+  "name": "parsemoneyforward",
+  "chatBarText": "メニュー",
+  "areas": [
+    {"bounds": {"x": 0, "y": 0, "width": 833, "height": 843},
+     "action": {"type": "postback", "data": "a=table", "displayText": "表"}},
+    {"bounds": {"x": 833, "y": 0, "width": 834, "height": 843},
+     "action": {"type": "postback", "data": "a=refresh", "displayText": "更新"}},
+    {"bounds": {"x": 1667, "y": 0, "width": 833, "height": 843},
+     "action": {"type": "postback", "data": "a=months", "displayText": "過去の月"}}
+  ]
+}

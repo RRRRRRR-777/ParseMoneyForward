@@ -28,6 +28,7 @@ build-backend = "hatchling.build"
 managed = true
 dev-dependencies = [
     "pytest>=8.0.0",
+    "pillow>=10.0.0",
 ]
 
 [tool.hatch.metadata]
