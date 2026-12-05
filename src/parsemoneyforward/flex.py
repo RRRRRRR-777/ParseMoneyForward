@@ -49,7 +49,18 @@ def _row_box(month: str, row: Row, editable: bool) -> Dict[str, Any]:
     return box
 
 
-def _summary_row(label: str, value: str) -> Dict[str, Any]:
+def _summary_row(label: str, value: str, emphasis: bool = False) -> Dict[str, Any]:
+    # 月初の残高とラッキーマネーは表で最も見たい値なので、9行より大きく太く出す
+    if emphasis:
+        return {
+            "type": "box",
+            "layout": "horizontal",
+            "margin": "md",
+            "contents": [
+                _text(label, flex=4, size="lg", weight="bold", gravity="center"),
+                _text(value, flex=5, size="lg", weight="bold", align="end", gravity="center"),
+            ],
+        }
     return {
         "type": "box",
         "layout": "horizontal",
@@ -66,7 +77,7 @@ def _summary_boxes(
     total = table_total(rows)
     opening = [
         {"type": "separator", "margin": "md"},
-        _summary_row("月初の残高", format_yen(total)),
+        _summary_row("月初の残高", format_yen(total), emphasis=True),
     ]
     if not is_current:
         return opening
@@ -77,7 +88,7 @@ def _summary_boxes(
         expense = format_yen(last_fetch.current_expense)
         fetched = last_fetch.fetched_at.strftime("%m/%d %H:%M")
     return opening + [
-        _summary_row("ラッキーマネー", lucky),
+        _summary_row("ラッキーマネー", lucky, emphasis=True),
         _summary_row("現在の支出", expense),
         _summary_row("取得時刻", fetched),
     ]

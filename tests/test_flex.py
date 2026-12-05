@@ -109,3 +109,23 @@ def test_textは空でなくaltTextがある():
     message = current()
     assert message["altText"]
     assert all(t for t in texts(message))
+
+
+def _summary_text(message, label):
+    for box in message["contents"]["body"]["contents"]:
+        contents = box.get("contents") or []
+        if contents and contents[0].get("text") == label:
+            return contents[0]
+    raise AssertionError(label)
+
+
+def test_月初の残高とラッキーマネーは9行より大きく太い():
+    rows = make_rows()
+    fetch = LastFetch(NOW, -500)
+    current = flex.build_table_message("2026-12", rows, fetch, is_current=True)
+    past = flex.build_table_message("2026-11", rows, None, is_current=False)
+    for message, label in [(current, "月初の残高"), (current, "ラッキーマネー"), (past, "月初の残高")]:
+        node = _summary_text(message, label)
+        assert node["size"] == "lg"
+        assert node["weight"] == "bold"
+    assert _summary_text(current, "現在の支出")["size"] == "sm"
