@@ -117,3 +117,15 @@ def test_lucky_money_matches_between_flex_and_notification(run):
         assert st.lucky_money(total, -12345) == DEFAULT_TOTAL - 12345
     finally:
         s.close()
+
+
+def test_warns_when_account_was_not_refreshed(run, monkeypatch):
+    sent, relayed, seed, _ = run
+    seed()
+    monkeypatch.setattr(pmf, "click_reloads_selenium", lambda: ["三井住友銀行"])
+
+    pmf.main()
+
+    assert len(sent) == 1
+    assert len(relayed) == 1
+    assert "三井住友銀行" in relayed[0]
