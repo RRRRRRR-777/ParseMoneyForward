@@ -105,10 +105,10 @@ def test_入力待ちは1行だけで期限を過ぎれば消える(store):
 
 def test_最後に取った値は1行だけ(store):
     assert store.get_last_fetch() is None
-    store.set_last_fetch(NOW, -100)
-    store.set_last_fetch(NOW + timedelta(hours=1), -200)
+    store.set_last_fetch(NOW, 100)
+    store.set_last_fetch(NOW + timedelta(hours=1), 200)
     fetched = store.get_last_fetch()
-    assert fetched.current_expense == -200
+    assert fetched.current_expense == 200
     assert fetched.fetched_at == NOW + timedelta(hours=1)
 
 
@@ -132,3 +132,20 @@ def test_print_currentは9行と合計を出す(seeded, capsys):
 def test_print_currentは表が無ければその旨を出す(tmp_path, capsys):
     store_module.main(["--print-current", "--db", str(tmp_path / "e.db")])
     assert "表がまだ無い" in capsys.readouterr().out
+
+
+def test_旧版の収支を支出に流用しない(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "legacy.db")
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE last_fetch (id, fetched_at, current_expense)")
+        db.execute("INSERT INTO last_fetch VALUES (1, ?, 381907)", (NOW.isoformat(),))
+    db.close()
+    store = Store(path)
+    try:
+        assert store.get_last_fetch() is None
+        store.set_last_fetch(NOW, 1554)
+        assert store.get_last_fetch().current_expense == 1554
+    finally:
+        store.close()

@@ -21,7 +21,7 @@ def edit(store, key="rent", month="2026-12", now=NOW):
 
 def test_行を押すと金額を聞きキャンセルが付く(seeded):
     reply = edit(seeded)
-    assert reply[0]["text"] == "家賃 今は -85,000円 金額を送る"
+    assert reply[0]["text"] == "家賃 今は -85,000円 金額を送る（+50000、-50000、数字のみなら符号を維持）"
     item = reply[0]["quickReply"]["items"][0]["action"]
     assert (item["label"], item["data"]) == ("取り消す", "a=cancel")
     pending = seeded.get_pending(NOW)
@@ -49,11 +49,11 @@ def test_資産の行は正で保存される(seeded):
     ("999999999", 999999999), ("0", 0), ("００", 0),
 ])
 def test_parse_amountは数字を読む(text, expected):
-    assert bot.parse_amount(text) == expected
+    assert bot.parse_amount(text) == (expected, None)
 
 
 @pytest.mark.parametrize("text", [
-    "", "abc", "12円", "1.5", "-100", "1234567890", "1 000", "－100", "−100", "٣٤",
+    "", "abc", "12円", "1.5", "--100", "1234567890", "1 000", "+", "−+100", "٣٤",
 ])
 def test_parse_amountは読めないものをNoneにする(text):
     assert bot.parse_amount(text) is None
@@ -72,15 +72,21 @@ def test_0を送るとその行が0になる(seeded):
 
 
 @pytest.mark.parametrize("text", ["-100", "－100", "−100"])
-def test_マイナスは正の数で送るよう聞き直し入力待ちを残す(seeded, text):
+def test_signed_edit_and_carry_over(seeded, text):
+    from parsemoneyforward.store import build_payday_rows
+
+    for key, entry in [("bank", text), ("rent", "＋50,000"), ("this_card", "+0")]:
+        edit(seeded, key)
+        handle(seeded, text_event(entry))
+    assert rows(seeded)["bank"] == -100
+    assert rows(seeded)["rent"] == 50000
     edit(seeded, "rent")
-    later = NOW + timedelta(minutes=5)
-    reply = handle(seeded, text_event(text), later)
-    assert "正の数で送る" in reply[0]["text"]
-    assert rows(seeded)["rent"] == -85000
-    pending = seeded.get_pending(later)
-    assert pending.row_key == "rent"
-    assert pending.expires_at == NOW + timedelta(minutes=10)
+    handle(seeded, text_event("123"))
+    following = build_payday_rows(seeded.get_rows("2026-12"), -30, 20, {})
+    amounts = {r.key: r.amount for r in following}
+    assert amounts["bank"] == -20
+    assert amounts["rent"] == 123
+    assert amounts["this_card"] == 30
 
 
 def test_読めない文字は聞き直し入力待ちを残す(seeded):

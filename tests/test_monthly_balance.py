@@ -47,7 +47,7 @@ def test_second_run_on_payday_does_not_create_again(page, store):
     store.set_amount("2027-01", "rent", -1)
     second = page.main(all_amount(card_number=9999))
 
-    assert first == 5000 + 1000 + ENV_TOTAL
+    assert first == 5000 + 1000 + ENV_TOTAL - 200000
     assert second == first + 300 - 1
     assert amounts(store, "2027-01")["this_card"] == 1000
 
@@ -75,21 +75,21 @@ def test_creates_from_env_when_no_previous_table(page, store):
         "food": -5,
         "fixed": -40,
         "rent": -300,
-        "next_card": 0,
+        "next_card": -200000,
         "this_card": 1000,
         "savings": 0,
         "rakuten": 200,
         "house_bank": 100,
         "bank": 5000,
     }
-    assert total == 5000 + 1000 + ENV_TOTAL
+    assert total == 5000 + 1000 + ENV_TOTAL - 200000
 
 
-def test_next_payment_is_zero_and_included_in_sum(page, store):
+def test_next_payment_is_negative_and_included_in_sum(page, store):
     total = page.main(all_amount(card_number=1000))
 
-    assert amounts(store, "2027-01")["next_card"] == 0
-    assert total == st.current_balance(store) == 5000 + 1000 + ENV_TOTAL
+    assert amounts(store, "2027-01")["next_card"] == -200000
+    assert total == st.current_balance(store) == 5000 + 1000 + ENV_TOTAL - 200000
 
 
 def test_savings_is_carried_over_and_summed(page, store):
@@ -100,7 +100,7 @@ def test_savings_is_carried_over_and_summed(page, store):
     total = page.main(all_amount())
 
     assert amounts(store, "2027-01")["savings"] == -50
-    assert total == 5000 + 1000 + 200000 + 100000 - 30000 - 20000 - 85000 - 50
+    assert total == 5000 - 1000 - 200000 + 200000 + 100000 - 30000 - 20000 - 85000 - 50
 
 
 def test_savings_from_env_when_no_previous_table(page, store, monkeypatch):
@@ -109,7 +109,7 @@ def test_savings_from_env_when_no_previous_table(page, store, monkeypatch):
     total = page.main(all_amount())
 
     assert amounts(store, "2027-01")["savings"] == -50
-    assert total == 5000 + 1000 + ENV_TOTAL - 50
+    assert total == 5000 + 1000 + ENV_TOTAL - 200000 - 50
 
 
 def test_savings_defaults_to_zero(page, store):
@@ -122,7 +122,7 @@ def test_card_number_none_does_not_fail(page, store):
     total = page.main(all_amount(card_number=None))
 
     assert amounts(store, "2027-01")["this_card"] == 0
-    assert total == 5000 + ENV_TOTAL
+    assert total == 5000 + ENV_TOTAL - 200000
 
 
 def test_failed_read_creates_nothing_and_rerun_creates_once(page, store):
@@ -188,7 +188,7 @@ def test_carries_over_values_and_signs_of_fixed_rows(page, store):
         "food": (0, 1),
         "fixed": (-7, -1),
         "rent": (0, -1),
-        "next_card": (0, 1),
+        "next_card": (-200000, -1),
         "this_card": (1000, 1),
         "savings": (0, 1),
         "rakuten": (11, -1),

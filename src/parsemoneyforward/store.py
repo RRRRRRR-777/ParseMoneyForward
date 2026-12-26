@@ -53,10 +53,10 @@ CREATE TABLE IF NOT EXISTS table_rows (
     sign INTEGER NOT NULL CHECK (sign IN (1, -1)),
     PRIMARY KEY (month, key)
 );
-CREATE TABLE IF NOT EXISTS last_fetch (
+CREATE TABLE IF NOT EXISTS expense_fetch (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     fetched_at TEXT NOT NULL,
-    current_expense INTEGER NOT NULL
+    current_expense INTEGER NOT NULL CHECK (current_expense >= 0)
 );
 CREATE TABLE IF NOT EXISTS pending_input (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -188,11 +188,16 @@ class Store:
     def get_total(self, month: str) -> int:
         return table_total(self.get_rows(month))
 
-    def set_amount(self, month: str, key: str, amount: int) -> None:
+    def set_amount(
+        self, month: str, key: str, amount: int, zero_sign: Optional[int] = None
+    ) -> None:
+        """0円では明示された符号がなければ元の符号を維持する。"""
+        sign = _sign_of(amount, 1) if amount else zero_sign
         with self._transaction():
             cur = self._conn.execute(
-                "UPDATE table_rows SET amount = ? WHERE month = ? AND key = ?",
-                (amount, month, key),
+                "UPDATE table_rows SET amount = ?, sign = COALESCE(?, sign) "
+                "WHERE month = ? AND key = ?",
+                (amount, sign, month, key),
             )
             if cur.rowcount != 1:
                 raise KeyError("%s の %s の行が無い" % (month, key))
@@ -201,7 +206,7 @@ class Store:
 
     def get_last_fetch(self) -> Optional[LastFetch]:
         cur = self._conn.execute(
-            "SELECT fetched_at, current_expense FROM last_fetch WHERE id = 1"
+            "SELECT fetched_at, current_expense FROM expense_fetch WHERE id = 1"
         )
         row = cur.fetchone()
         if row is None:
@@ -211,7 +216,7 @@ class Store:
     def set_last_fetch(self, fetched_at: datetime, current_expense: int) -> None:
         with self._transaction():
             self._conn.execute(
-                "INSERT OR REPLACE INTO last_fetch (id, fetched_at, current_expense) "
+                "INSERT OR REPLACE INTO expense_fetch (id, fetched_at, current_expense) "
                 "VALUES (1, ?, ?)",
                 (_to_text(fetched_at), current_expense),
             )
@@ -288,8 +293,8 @@ def table_total(rows: Sequence[Row]) -> int:
 
 
 def lucky_money(total: int, current_expense: int) -> int:
-    """月初の残高に現在の支出を足す。支出は負の値で渡る。"""
-    return total + current_expense
+    """月初の残高から当月支出を引く。"""
+    return total - current_expense
 
 
 def _sign_of(value: int, default: int) -> int:
@@ -318,11 +323,11 @@ def build_payday_rows(
 ) -> List[Row]:
     """給料日に作る表の9行を組む。
 
-    previous は前の月の行。あれば全行の sign と固定の6行の値を引き継ぐ。
+    previous は前の月の行。あれば来月の支払いを除く sign と固定の6行の値を引き継ぐ。
     無ければ環境変数の値を使い、sign は値の符号にする。0 なら行の既定の符号。
     """
     prev = {r.key: r for r in previous} if previous else None
-    amounts = {"next_card": 0, "this_card": card_amount, "bank": bank_amount}
+    amounts = {"next_card": -200_000, "this_card": card_amount, "bank": bank_amount}
     for d in ROW_DEFS:
         if d.key in amounts:
             continue
@@ -334,7 +339,12 @@ def build_payday_rows(
             amounts[d.key] = int(env[ENV_KEYS[d.key]])
     rows = []
     for position, d in enumerate(ROW_DEFS):
-        sign = prev[d.key].sign if prev is not None else _sign_of(amounts[d.key], d.default_sign)
+        if prev is None or d.key == "next_card":
+            sign = _sign_of(amounts[d.key], d.default_sign)
+        else:
+            sign = prev[d.key].sign
+            if d.key in ("this_card", "bank"):
+                amounts[d.key] = abs(amounts[d.key]) * sign
         rows.append(Row(d.key, position, d.name, amounts[d.key], sign))
     return rows
 

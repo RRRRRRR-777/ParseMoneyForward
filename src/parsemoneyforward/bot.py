@@ -4,16 +4,14 @@ import hmac
 import re
 import unicodedata
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs
 
 from parsemoneyforward import flex
 from parsemoneyforward.store import ROW_BY_KEY, Store
 
 PENDING_LIFETIME = timedelta(minutes=10)
-AMOUNT_PATTERN = re.compile(r"[0-9]{1,9}")
-# NFKC で半角にそろわないマイナス記号も含める
-MINUS_SIGNS = "-−‐‑‒–—―ー"
+AMOUNT_PATTERN = re.compile(r"([+−-]?)([0-9]{1,9})")
 
 
 def verify_signature(
@@ -43,17 +41,13 @@ def normalize_amount_text(text: str) -> str:
     return unicodedata.normalize("NFKC", text).strip().replace(",", "")
 
 
-def parse_amount(text: str) -> Optional[int]:
-    """1〜9桁の数字だけを整数にする。マイナス付きと読めないものは None。"""
-    normalized = normalize_amount_text(text)
-    if not AMOUNT_PATTERN.fullmatch(normalized):
+def parse_amount(text: str) -> Optional[Tuple[int, Optional[int]]]:
+    """金額と指定された符号を返す。符号なしなら従来の符号を使う。"""
+    match = AMOUNT_PATTERN.fullmatch(normalize_amount_text(text))
+    if not match:
         return None
-    return int(normalized)
-
-
-def is_negative_amount(text: str) -> bool:
-    normalized = normalize_amount_text(text)
-    return normalized[:1] in MINUS_SIGNS and parse_amount(normalized[1:]) is not None
+    prefix, digits = match.groups()
+    return int(digits), {"+": 1, "-": -1, "−": -1}.get(prefix)
 
 
 def _table_reply(store: Store, month: Optional[str]) -> List[Dict[str, Any]]:
@@ -87,7 +81,7 @@ def _months_reply(store: Store, before: Optional[str]) -> List[Dict[str, Any]]:
 
 
 def _ask_amount(name: str, amount: int) -> List[Dict[str, Any]]:
-    text = "%s 今は %s 金額を送る" % (name, flex.format_yen(amount))
+    text = "%s 今は %s 金額を送る（+50000、-50000、数字のみなら符号を維持）" % (name, flex.format_yen(amount))
     return [flex.text_message(text, flex.quick_reply_cancel())]
 
 
@@ -138,10 +132,12 @@ def _handle_text(text: str, store: Store, now: datetime) -> List[Dict[str, Any]]
     value = parse_amount(text)
     if value is None:
         # 入力待ちと期限はそのままにして、もう一度聞く
-        hint = "正の数で送る" if is_negative_amount(text) else "数字で送る"
+        hint = "数字で送る（例 +50000、-50000）"
         message = "%s 今は %s %s" % (row.name, flex.format_yen(row.amount), hint)
         return [flex.text_message(message, flex.quick_reply_cancel())]
-    store.set_amount(pending.month, row.key, value * row.sign)
+    amount, prefix_sign = value
+    sign = prefix_sign if prefix_sign is not None else row.sign
+    store.set_amount(pending.month, row.key, amount * sign, zero_sign=prefix_sign)
     store.clear_pending()
     return _table_reply(store, pending.month)
 

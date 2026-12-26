@@ -870,25 +870,23 @@ def get_current_month_expense():
             pass
 
     soup = BeautifulSoup(driver.page_source, "html.parser")
-    monthly_total_section = soup.find("section", id="monthly-total")
+    return parse_monthly_expense(soup)
 
-    if not monthly_total_section:
-        raise Exception("'monthly-total' section not found in page")
 
-    tbody = monthly_total_section.find("tbody")
-    if not tbody:
-        raise Exception("'tbody' not found in monthly-total section")
-
-    td_elements = tbody.find_all("td")
-    if not td_elements:
-        raise Exception("No 'td' elements found in tbody")
-
-    current_month_expense_ = td_elements[-1]
-    current_month_expense = extract_number(
-        current_month_expense_.text.replace("\n", "")
-    )
-
-    return current_month_expense
+def parse_monthly_expense(soup):
+    """収入 − 支出 ＝ 収支 の表から当月支出だけを読む。"""
+    section = soup.find("section", id="monthly-total")
+    if section is None:
+        raise ValueError("月次集計が見つかりません")
+    headers = [cell.get_text(strip=True) for cell in section.select("thead th")]
+    cells = [cell.get_text(strip=True) for cell in section.select("tbody td")]
+    if headers.count("当月支出") != 1 or len(headers) != len(cells):
+        raise ValueError("月次集計の当月支出を特定できません")
+    expense = cells[headers.index("当月支出")]
+    match = re.fullmatch(r"([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\s*円", expense)
+    if not match:
+        raise ValueError("当月支出の金額を読み取れません")
+    return int(match.group(1).replace(",", ""))
 
 
 def calculate_balance(all_amount, current_month_balance, current_month_expense):

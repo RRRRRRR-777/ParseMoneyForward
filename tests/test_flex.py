@@ -60,12 +60,12 @@ def test_9行それぞれの箱にpostbackが付き直すが9個ある():
 
 def test_区切りの下に4項目が出る():
     total = sum(r.amount for r in make_rows())
-    message = current(LastFetch(NOW, -12345))
+    message = current(LastFetch(NOW, 12345))
     shown = texts(message)
     assert shown[-8:] == [
         "月初の残高", "%s円" % format(total, ","),
         "ラッキーマネー", "%s円" % format(total - 12345, ","),
-        "現在の支出", "-12,345円",
+        "現在の支出", "12,345円",
         "取得時刻", "12/05 12:00",
     ]
     body = message["contents"]["body"]["contents"]
@@ -121,7 +121,7 @@ def _summary_text(message, label):
 
 def test_月初の残高とラッキーマネーは9行より大きく太い():
     rows = make_rows()
-    fetch = LastFetch(NOW, -500)
+    fetch = LastFetch(NOW, 500)
     current = flex.build_table_message("2026-12", rows, fetch, is_current=True)
     past = flex.build_table_message("2026-11", rows, None, is_current=False)
     for message, label in [(current, "月初の残高"), (current, "ラッキーマネー"), (past, "月初の残高")]:
